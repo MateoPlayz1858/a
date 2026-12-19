@@ -14,7 +14,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.InputEvent;
 import org.lwjgl.input.Keyboard;
 
-@Mod(modid = JumpReset.MODID, name = "JumpReset", version = "1.1", clientSideOnly = true)
+@Mod(modid = JumpReset.MODID, name = "JumpReset", version = "1.2", clientSideOnly = true)
 public class JumpReset {
     public static final String MODID = "jumpreset";
 
@@ -24,26 +24,23 @@ public class JumpReset {
     // A hurt animation within this many ticks of a big fall counts as fall damage.
     private static final int FALL_WINDOW_TICKS = 20;
 
-    // After a real hit, how many ticks to wait for the knockback velocity to arrive.
-    private static final int VERTICAL_WINDOW_TICKS = 4;
-    private static final double[] VERTICAL_STEPS = {1.0, 0.75, 0.5, 0.25};
+    // Jump height as a fraction of a normal jump.
+    private static final double[] HEIGHT_STEPS = {1.0, 0.75, 0.5, 0.25};
 
     private final Minecraft mc = Minecraft.getMinecraft();
     private KeyBinding toggleKey;
     private KeyBinding delayUpKey;
     private KeyBinding delayDownKey;
-    private KeyBinding verticalKey;
+    private KeyBinding heightKey;
 
     private boolean enabled = true;
     private int delayTicks = 4; // 4 ticks = 200 ms (1 tick = 50 ms)
-    private int verticalIndex = 2; // 50%
+    private int heightIndex = 2; // 50%
 
     private boolean pending = false;
     private int delayLeft = 0;
     private int lastHurtTime = 0;
     private float lastHealth = -1f;
-
-    private int verticalLeft = 0;
 
     private int tick = 0;
     private int bigFallTick = -1000;
@@ -53,11 +50,11 @@ public class JumpReset {
         toggleKey = new KeyBinding("Toggle Jump Reset", Keyboard.KEY_J, "JumpReset");
         delayUpKey = new KeyBinding("Delay +50ms", Keyboard.KEY_RBRACKET, "JumpReset");
         delayDownKey = new KeyBinding("Delay -50ms", Keyboard.KEY_LBRACKET, "JumpReset");
-        verticalKey = new KeyBinding("Cycle Vertical Reduction", Keyboard.KEY_V, "JumpReset");
+        heightKey = new KeyBinding("Cycle Jump Height", Keyboard.KEY_V, "JumpReset");
         ClientRegistry.registerKeyBinding(toggleKey);
         ClientRegistry.registerKeyBinding(delayUpKey);
         ClientRegistry.registerKeyBinding(delayDownKey);
-        ClientRegistry.registerKeyBinding(verticalKey);
+        ClientRegistry.registerKeyBinding(heightKey);
         MinecraftForge.EVENT_BUS.register(this);
     }
 
@@ -81,9 +78,9 @@ public class JumpReset {
             if (delayTicks > MIN_DELAY) delayTicks--;
             say("\u00a7fDelay: \u00a7b" + (delayTicks * 50) + " ms");
         }
-        if (verticalKey.isPressed()) {
-            verticalIndex = (verticalIndex + 1) % VERTICAL_STEPS.length;
-            say("\u00a7fVertical: \u00a7b" + (int) (VERTICAL_STEPS[verticalIndex] * 100) + "%");
+        if (heightKey.isPressed()) {
+            heightIndex = (heightIndex + 1) % HEIGHT_STEPS.length;
+            say("\u00a7fJump height: \u00a7b" + (int) (HEIGHT_STEPS[heightIndex] * 100) + "%");
         }
     }
 
@@ -108,23 +105,10 @@ public class JumpReset {
             boolean fromFall = (tick - bigFallTick) <= FALL_WINDOW_TICKS;
             // Poison ticks for 1 HP and gives no knockback, so ignore those.
             boolean fromPoison = p.isPotionActive(Potion.poison) && healthLost <= 1.0f;
-            boolean realHit = enabled && !p.isBurning() && !fromFall && !fromPoison;
-
-            pending = realHit && canJump(p);
+            pending = enabled && !p.isBurning() && !fromFall && !fromPoison && canJump(p);
             delayLeft = delayTicks;
-            verticalLeft = realHit ? VERTICAL_WINDOW_TICKS : 0;
         }
         lastHurtTime = hurt;
-
-        // Scale down upward knockback once the velocity packet has landed.
-        if (enabled && verticalLeft > 0) {
-            verticalLeft--;
-            double mult = VERTICAL_STEPS[verticalIndex];
-            if (mult < 1.0 && p.motionY > 0.1 && !p.capabilities.isFlying) {
-                p.motionY *= mult;
-                verticalLeft = 0; // only apply once per hit
-            }
-        }
 
         if (!enabled) { pending = false; return; }
         if (!pending) return;
@@ -134,6 +118,8 @@ public class JumpReset {
         // Checked again right now, so a delayed jump never happens in mid-air.
         if (!p.isBurning() && !p.isPotionActive(Potion.poison) && canJump(p)) {
             p.jump();
+            // Lower the jump height; the horizontal sprint boost is untouched.
+            p.motionY *= HEIGHT_STEPS[heightIndex];
         }
     }
 
